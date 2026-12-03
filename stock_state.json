@@ -1,0 +1,178 @@
+{
+  "catalogs": {
+    "CloudSilk 圣何塞 4837": {
+      "2": {
+        "available": false,
+        "eligible": true,
+        "name": "美国-大陆优化BGP-套餐B",
+        "price": "￥299.99CNY 每年",
+        "url": "https://cloudsilk.io/store/mei-guo-sheng-he-sai-da-lu-you-hua-bgp4837/mei-guo-tao-can-b"
+      },
+      "3": {
+        "available": true,
+        "eligible": false,
+        "name": "美国-大陆优化BGP-套餐C",
+        "price": "￥549.99CNY 每年",
+        "url": "https://cloudsilk.io/store/mei-guo-sheng-he-sai-da-lu-you-hua-bgp4837/mei-guo-tao-can-c"
+      },
+      "4": {
+        "available": true,
+        "eligible": false,
+        "name": "美国-大陆优化BGP-套餐D",
+        "price": "￥899.99CNY 每年",
+        "url": "https://cloudsilk.io/store/mei-guo-sheng-he-sai-da-lu-you-hua-bgp4837/mei-guo-tao-can-d"
+      },
+      "5": {
+        "available": true,
+        "eligible": false,
+        "name": "美国-大陆优化BGP-套餐E",
+        "price": "￥299.99CNY 每月",
+        "url": "https://cloudsilk.io/store/mei-guo-sheng-he-sai-da-lu-you-hua-bgp4837/mei-guo-tao-can-e"
+      },
+      "6": {
+        "available": true,
+        "eligible": false,
+        "name": "美国-大陆优化BGP-套餐F",
+        "price": "￥499.99CNY 每月",
+        "url": "https://cloudsilk.io/store/mei-guo-sheng-he-sai-da-lu-you-hua-bgp4837/mei-guo-tao-can-f"
+      },
+      "7": {
+        "available": false,
+        "eligible": false,
+        "name": "美国-大陆优化BGP-套餐G",
+        "price": "￥849.99CNY 每月",
+        "url": "https://cloudsilk.io/store/mei-guo-sheng-he-sai-da-lu-you-hua-bgp4837/mei-guo-tao-can-g"
+      },
+      "8": {
+        "available": true,
+        "eligible": false,
+        "name": "定制套餐",
+        "price": "￥114514.00CNY",
+        "url": "https://cloudsilk.io/store/mei-guo-sheng-he-sai-da-lu-you-hua-bgp4837/ding-zhi-tao-can-1"
+      }
+    },
+    "SpartanHost 西雅图 E5": {
+      "341": {
+        "available": false,
+        "eligible": false,
+        "name": "4096MB SEABKVM",
+        "price": "Starting from $20.00 USD Monthly",
+        "url": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle/4096mb-seabkvm"
+      },
+      "342": {
+        "available": false,
+        "eligible": false,
+        "name": "6144MB SEABKVM",
+        "price": "Starting from $30.00 USD Monthly",
+        "url": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle/6144mb-seabkvm"
+      },
+      "343": {
+        "available": false,
+        "eligible": false,
+        "name": "8192MB SEABKVM",
+        "price": "Starting from $40.00 USD Monthly",
+        "url": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle/8192mb-seabkvm"
+      },
+      "344": {
+        "available": false,
+        "eligible": false,
+        "name": "16384MB SEABKVM",
+        "price": "Starting from $80.00 USD Monthly",
+        "url": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle/16384mb-seabkvm"
+      },
+      "345": {
+        "available": false,
+        "eligible": false,
+        "name": "10240MB SEABKVM",
+        "price": "Starting from $50.00 USD Monthly",
+        "url": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle/10240mb-seabkvm"
+      },
+      "346": {
+        "available": false,
+        "eligible": false,
+        "name": "20480MB SEABKVM",
+        "price": "Starting from $100.00 USD Monthly",
+        "url": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle/20480mb-seabkvm"
+      },
+      "347": {
+        "available": false,
+        "eligible": false,
+        "name": "23552MB SEABKVM",
+        "price": "Starting from $115.00 USD Monthly",
+        "url": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle/23552mb-seabkvm"
+      },
+      "486": {
+        "available": false,
+        "eligible": false,
+        "name": "32768MB SEABKVM",
+        "price": "Starting from $160.00 USD Monthly",
+        "url": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle/32768mb-seabkvm"
+      }
+    },
+    "ZgoCloud Special Offer": {
+      "121": {
+        "available": false,
+        "eligible": false,
+        "name": "HongKong AMD VPS - Specials - Starter",
+        "price": "$58.00 USD Annually",
+        "url": "https://clients.zgovps.com/index.php?/cart/special-offer/&action=add&id=121"
+      },
+      "122": {
+        "available": true,
+        "eligible": false,
+        "name": "HongKong AMD VPS - Specials - Standard",
+        "price": "$108.00 USD Annually",
+        "url": "https://clients.zgovps.com/index.php?/cart/special-offer/&action=add&id=122"
+      },
+      "146": {
+        "available": true,
+        "eligible": false,
+        "name": "Los Angeles ISP VPS - Specials - Starter",
+        "price": "$58.00 USD Annually",
+        "url": "https://clients.zgovps.com/index.php?/cart/special-offer/&action=add&id=146"
+      },
+      "147": {
+        "available": true,
+        "eligible": false,
+        "name": "Los Angeles ISP VPS - Specials - Standard",
+        "price": "$108.00 USD Annually",
+        "url": "https://clients.zgovps.com/index.php?/cart/special-offer/&action=add&id=147"
+      },
+      "160": {
+        "available": true,
+        "eligible": false,
+        "name": "DE Frankfurt AMD VPS - Specials - Starter",
+        "price": "$45.00 USD Annually",
+        "url": "https://clients.zgovps.com/index.php?/cart/special-offer/&action=add&id=160"
+      },
+      "161": {
+        "available": true,
+        "eligible": false,
+        "name": "DE Frankfurt AMD VPS - Specials - Standard",
+        "price": "$88.00 USD Annually",
+        "url": "https://clients.zgovps.com/index.php?/cart/special-offer/&action=add&id=161"
+      }
+    }
+  },
+  "inventory": {
+    "CloudSilk 圣何塞 4837": {
+      "2": false
+    },
+    "SpartanHost 西雅图 E5": {},
+    "ZgoCloud Special Offer": {
+      "147": false
+    },
+    "搬瓦工 洛杉矶 DC1": {
+      "131": false,
+      "147": false,
+      "156": false,
+      "157": false
+    }
+  },
+  "telegram": {
+    "dmitnews": 489,
+    "hostmonit": 54926,
+    "v_ps_channel": 225
+  },
+  "version": 3
+}

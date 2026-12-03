@@ -1,0 +1,62 @@
+name: VPS stock monitor
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+    inputs:
+      test_mail:
+        description: 只发送一封测试邮件
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vps-stock-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    if: ${{ github.ref_name == github.event.repository.default_branch }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Send test email
+        if: ${{ inputs.test_mail == true }}
+        env:
+          MAILBOX: ${{ secrets.MAILBOX }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+        run: python monitor.py --test-mail
+      - name: Check stock and Telegram
+        id: poll
+        if: ${{ inputs.test_mail != true }}
+        env:
+          MAILBOX: ${{ secrets.MAILBOX }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+        run: python monitor.py
+      - name: Commit stock state
+        if: ${{ !cancelled() && (steps.poll.outcome == 'success' || steps.poll.outcome == 'failure') }}
+        run: |
+          if [[ ! -f stock_state.json ]]; then
+            exit 0
+          fi
+          git add -- stock_state.json
+          if git diff --cached --quiet; then
+            echo "Stock state is unchanged."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "$(printf '%s@%s' 'github-actions[bot]' 'users.noreply.github.com')"
+          git commit -m "Update VPS stock state"
+          git push
