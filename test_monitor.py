@@ -5,9 +5,18 @@ import smtplib
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import MagicMock, patch
+from urllib.parse import urlencode
 
 import monitor
 import sources
+
+
+CLOUDSILK_STOCK_PAGE = "https://stock.pickmyvps.com/store/cloudsilk?" + urlencode({
+    "region": "san-jose",
+    "group": "美国圣何塞-大陆优化bgp",
+})
+CLOUDSILK_PLAN_NAME = "美国-大陆优化BGP-套餐B"
+CLOUDSILK_ORDER_URL = sources.CLOUDSILK_URL + "/mei-guo-tao-can-b"
 
 
 def response(status=200, body=""):
@@ -103,6 +112,68 @@ class CheckTests(unittest.TestCase):
             self.assertEqual(monitor.run_check(), 0)
         self.assertIn("HTTP Error 500", logs.output[0])
         self.assertEqual(self.state()["telegram"]["hostmonit"], 8)
+
+    def seed_cloudsilk(self):
+        entries = {
+            "2": {"name": CLOUDSILK_PLAN_NAME, "price": "￥299.99CNY 每年", "url": CLOUDSILK_ORDER_URL,
+                  "available": False, "eligible": True},
+            "3": {"name": "套餐C", "price": "￥549.99CNY 每年", "url": sources.CLOUDSILK_URL + "/plan-c",
+                  "available": True, "eligible": False},
+        }
+        self.state_file.write_text(json.dumps({
+            "version": 3, "inventory": {sources.CLOUDSILK_KEY: {"2": False}},
+            "catalogs": {sources.CLOUDSILK_KEY: entries}, "telegram": dict.fromkeys(sources.CHANNELS, 7),
+        }), encoding="utf-8")
+        return entries
+
+    @staticmethod
+    def backup_cloudsilk(age="1 分钟前", price="¥299.99", status="有货", route="4837"):
+        query = CLOUDSILK_STOCK_PAGE.partition("?")[2].replace("&", "&amp;")
+        return (
+            f'<span class="detection is-ok"><span class="detection-when">最后检测 {age}</span></span>'
+            f'<section id="plans"><a class="plan-card" href="/store/cloudsilk?{query}">'
+            f'<span class="plan-card-title">{CLOUDSILK_PLAN_NAME}</span>'
+            f'<span class="tag is-line">{route}</span><span class="price-main">{price} / 年付</span>'
+            f'<span class="stock">{status}</span></a></section>'
+        )
+
+    def test_cloudsilk_403_restocks_from_fresh_4837_backup_once(self):
+        entries = self.seed_cloudsilk()
+        self.blocked[sources.CLOUDSILK_URL] = 403
+        self.pages[CLOUDSILK_STOCK_PAGE] = self.backup_cloudsilk()
+        self.assertEqual(monitor.run_check(), 0)
+        self.mail.assert_called_once()
+        offer, = self.mail.call_args.args[0]
+        self.assertEqual(offer.name, CLOUDSILK_PLAN_NAME)
+        self.assertEqual(offer.url, CLOUDSILK_ORDER_URL)
+        self.assertIn("PickMyVPS", offer.stock)
+        state = self.state()
+        self.assertTrue(state["inventory"][sources.CLOUDSILK_KEY]["2"])
+        self.assertEqual(state["catalogs"][sources.CLOUDSILK_KEY]["3"], entries["3"])
+        self.assertEqual(monitor.run_check(), 0)
+        self.mail.assert_called_once()
+
+    def test_cloudsilk_rejects_stale_or_wrong_backup(self):
+        entries = self.seed_cloudsilk()
+        self.blocked[sources.CLOUDSILK_URL] = 403
+        for page in (self.backup_cloudsilk(age="21 分钟前"), self.backup_cloudsilk(route="9929"),
+                     self.backup_cloudsilk(price="价格未知"), self.backup_cloudsilk(status="检测中")):
+            self.get.reset_mock()
+            self.pages[CLOUDSILK_STOCK_PAGE] = page
+            with self.assertLogs(level="WARNING"):
+                self.assertEqual(monitor.run_check(), 0)
+            self.assertIn(CLOUDSILK_STOCK_PAGE, [call.args[0] for call in self.get.call_args_list])
+            self.assertEqual(self.state()["catalogs"][sources.CLOUDSILK_KEY], entries)
+            self.mail.assert_not_called()
+
+    def test_cloudsilk_fresh_sold_out_updates_snapshot_without_alert(self):
+        self.seed_cloudsilk()
+        self.blocked[sources.CLOUDSILK_URL] = 403
+        self.pages[CLOUDSILK_STOCK_PAGE] = self.backup_cloudsilk(age="刚刚", status="售罄")
+        self.assertEqual(monitor.run_check(), 0)
+        self.assertEqual(self.state()["catalogs"][sources.CLOUDSILK_KEY]["2"]["price"], "¥299.99 / 年付")
+        self.assertFalse(self.state()["inventory"][sources.CLOUDSILK_KEY]["2"])
+        self.mail.assert_not_called()
 
     def test_telegram_failure_remains_fatal_and_preserves_partial_progress(self):
         self.blocked["https://t.me/s/dmitnews"] = 403

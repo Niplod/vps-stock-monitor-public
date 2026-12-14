@@ -6,6 +6,8 @@ GitHub Actions 也支持手动触发。在 **Actions → VPS stock monitor → R
 
 常规巡检将库存和三个频道独立的最新消息 ID 保存在 **stock_state.json**。旧版状态中的 DMIT 游标和仍在监控的套餐库存会继续使用。ZgoCloud Special Offer、SpartanHost 西雅图 E5、CloudSilk 圣何塞 4837 存储每次成功巡检的完整商品列表，包括名称、原始价格周期、链接和库存。首次成功抓取时建立基线。之后会在符合监控条件的套餐恢复库存、新套餐或新特惠链接可购买、同币种同周期公开价格下降至少 10%，或频道出现匹配的新消息时发送提醒。商家网页抓取失败（包括 HTTP 403）时记录警告并保留其上次记录，其余来源照常巡检。Telegram 频道抓取失败或全部来源失败时，巡检返回非零退出码。
 
+CloudSilk 官网返回 HTTP 403 时，巡检改用 PickMyVPS 的公开数据核对圣何塞 4837 套餐 B。备用数据须显示检测正常且不超过 20 分钟，补货提醒会标注备用来源并保留商家订购链接。
+
 安装 `requirements.txt` 中的依赖后，运行 `python -m unittest discover -v` 执行回归测试。
 
 ## Debian 本地 cron 部署（可选）

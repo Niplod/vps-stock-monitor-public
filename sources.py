@@ -3,7 +3,7 @@
 from dataclasses import dataclass, replace
 from decimal import Decimal, ROUND_HALF_UP
 import re
-from urllib.parse import parse_qs, urljoin, urlsplit
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 from bs4 import BeautifulSoup, NavigableString, Tag
 
@@ -12,6 +12,11 @@ ZGO_SPECIAL = "https://clients.zgovps.com/index.php?/cart/special-offer/"
 ZGO_SPECIAL_KEY = "ZgoCloud Special Offer"
 CLOUDSILK_URL = "https://cloudsilk.io/store/mei-guo-sheng-he-sai-da-lu-you-hua-bgp4837"
 CLOUDSILK_KEY = "CloudSilk 圣何塞 4837"
+CLOUDSILK_BACKUP_FILTER = {"region": "san-jose", "group": "美国圣何塞-大陆优化bgp"}
+CLOUDSILK_BACKUP_URL = "https://stock.pickmyvps.com/store/cloudsilk?" + urlencode(CLOUDSILK_BACKUP_FILTER)
+CLOUDSILK_BACKUP_MAX_AGE_MINUTES = 20
+CLOUDSILK_PLAN_B_ID = "2"
+CLOUDSILK_PLAN_B_NAME = "美国-大陆优化BGP-套餐B"
 SPARTAN_URL = "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle"
 SPARTAN_KEY = "SpartanHost 西雅图 E5"
 BWH_KEY = "搬瓦工 洛杉矶 DC1"
@@ -331,6 +336,45 @@ def cloudsilk_products(page, include_all=False):
                 card, name, "CloudSilk", CLOUDSILK_URL, "圣何塞 4837", eligible=eligible,
             )
     return products
+
+
+def cloudsilk_backup_products(page):
+    detection = page.select_one(".detection.is-ok .detection-when")
+    freshness = detection.get_text(" ", strip=True) if detection else ""
+    age = re.fullmatch(r"最后检测\s*(?:刚刚|(\d+)\s*(分钟|秒)前)", freshness)
+    if not age or (age[2] == "分钟" and int(age[1]) > CLOUDSILK_BACKUP_MAX_AGE_MINUTES):
+        raise ValueError("PickMyVPS 库存检测异常或数据已过期")
+
+    candidates = []
+    for card in page.select("#plans a.plan-card[href]"):
+        title = card.select_one(".plan-card-title")
+        if not title or title.get_text(strip=True) != CLOUDSILK_PLAN_B_NAME:
+            continue
+        filters = parse_qs(urlsplit(card["href"]).query)
+        if any(filters.get(key) != [value] for key, value in CLOUDSILK_BACKUP_FILTER.items()):
+            continue
+        if any(tag.get_text(strip=True) == "4837" for tag in card.select(".tag.is-line")):
+            candidates.append(card)
+    if len(candidates) != 1:
+        raise ValueError("PickMyVPS 未找到唯一的 CloudSilk 圣何塞 4837 套餐 B")
+
+    card = candidates[0]
+    status = card.select_one(".stock")
+    stock_text = status.get_text(strip=True) if status else ""
+    pricing = card.select_one(".price-main")
+    price_text = pricing.get_text(" ", strip=True) if pricing else ""
+    if stock_text not in {"有货", "售罄"} or not prices(price_text):
+        raise ValueError("PickMyVPS 套餐 B 的库存状态或价格无法识别")
+
+    available = stock_text == "有货"
+    specs = [item.get_text(" ", strip=True) for item in card.select(".plan-card-cells > div")]
+    offer = Offer(
+        "CloudSilk", CLOUDSILK_PLAN_B_NAME, annual_price(price_text),
+        " / ".join([*specs, "圣何塞 4837"]),
+        f"{stock_label(available, None)} · PickMyVPS",
+        f"{CLOUDSILK_URL}/mei-guo-tao-can-b",
+    )
+    return {CLOUDSILK_PLAN_B_ID: Listing(available, offer, price_text)}
 
 
 def spartan_products(page, include_all=False):

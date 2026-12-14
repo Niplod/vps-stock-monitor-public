@@ -45,6 +45,18 @@ def fetch(url):
             sleep(1)
 
 
+def web_listings(source, future, parse, args):
+    try:
+        page = future.result()
+    except requests.RequestsError as exc:
+        if source != sources.CLOUDSILK_KEY or getattr(exc.response, "status_code", None) != 403:
+            raise
+        listings = sources.cloudsilk_backup_products(fetch(sources.CLOUDSILK_BACKUP_URL))
+        logging.info("%s：官网返回 HTTP 403，已用 PickMyVPS 核对套餐 B。", source)
+        return listings, True
+    return parse(page, *args), False
+
+
 @cache
 def ecb_rates():
     response = requests.get(ECB_RATES_URL, impersonate="chrome", timeout=(3, 6))
@@ -295,6 +307,7 @@ def run_check():
 
         for source, product_id, future, parse, args in web:
             try:
+                parsed, partial_catalog = web_listings(source, future, parse, args)
                 listings = {
                     pid: replace(listing, eligible=False)
                     if listing.eligible and not sources.within_budget(
@@ -302,7 +315,7 @@ def run_check():
                         name=listing.offer.name, cny_usd=cny_usd_rate,
                     )
                     else listing
-                    for pid, listing in parse(future.result(), *args).items()
+                    for pid, listing in parsed.items()
                 }
                 eligible = {pid: listing for pid, listing in listings.items() if listing.eligible}
                 compare_absence = source in DISCOVERED_OFFERS and source in catalogs
@@ -315,7 +328,10 @@ def run_check():
                         events.discard(offer)
                         alerts.append(replace(offer, name=f"{offer.name} · {reason}"))
                     alerts.extend(offer for offer in changes if offer in events)
-                    catalogs[source] = catalog_snapshot(listings)
+                    snapshot = catalog_snapshot(listings)
+                    if partial_catalog:
+                        snapshot = catalogs.get(source, {}) | snapshot
+                    catalogs[source] = snapshot
                     logging.info("%s：保存了 %d 条商品快照", source, len(listings))
                 else:
                     alerts.extend(changes)
