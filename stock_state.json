@@ -110,20 +110,6 @@
       }
     },
     "ZgoCloud Special Offer": {
-      "146": {
-        "available": false,
-        "eligible": false,
-        "name": "Los Angeles ISP VPS - Specials - Starter",
-        "price": "$58.00 USD Annually",
-        "url": "https://clients.zgovps.com/index.php?/cart/special-offer/&action=add&id=146"
-      },
-      "147": {
-        "available": true,
-        "eligible": false,
-        "name": "Los Angeles ISP VPS - Specials - Standard",
-        "price": "$108.00 USD Annually",
-        "url": "https://clients.zgovps.com/index.php?/cart/special-offer/&action=add&id=147"
-      },
       "160": {
         "available": true,
         "eligible": false,
