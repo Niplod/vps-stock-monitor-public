@@ -111,7 +111,7 @@
     },
     "ZgoCloud Special Offer": {
       "121": {
-        "available": false,
+        "available": true,
         "eligible": false,
         "name": "HongKong AMD VPS - Specials - Starter",
         "price": "$58.00 USD Annually",
@@ -125,7 +125,7 @@
         "url": "https://clients.zgovps.com/index.php?/cart/special-offer/&action=add&id=122"
       },
       "160": {
-        "available": false,
+        "available": true,
         "eligible": false,
         "name": "DE Frankfurt AMD VPS - Specials - Starter",
         "price": "$45.00 USD Annually",
@@ -157,7 +157,7 @@
   },
   "telegram": {
     "dmitnews": 505,
-    "hostmonit": 57946,
+    "hostmonit": 57950,
     "v_ps_channel": 225
   },
   "version": 3
