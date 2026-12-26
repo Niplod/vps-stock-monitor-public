@@ -125,7 +125,7 @@
         "url": "https://clients.zgovps.com/index.php?/cart/special-offer/&action=add&id=122"
       },
       "160": {
-        "available": false,
+        "available": true,
         "eligible": false,
         "name": "DE Frankfurt AMD VPS - Specials - Starter",
         "price": "$45.00 USD Annually",
@@ -157,7 +157,7 @@
   },
   "telegram": {
     "dmitnews": 506,
-    "hostmonit": 58404,
+    "hostmonit": 58405,
     "v_ps_channel": 228
   },
   "version": 3
