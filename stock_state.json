@@ -60,7 +60,7 @@
         "url": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle/4096mb-seabkvm"
       },
       "342": {
-        "available": false,
+        "available": true,
         "eligible": false,
         "name": "6144MB SEABKVM",
         "price": "Starting from $30.00 USD Monthly",
@@ -157,7 +157,7 @@
   },
   "telegram": {
     "dmitnews": 507,
-    "hostmonit": 58574,
+    "hostmonit": 58576,
     "v_ps_channel": 228
   },
   "version": 3
