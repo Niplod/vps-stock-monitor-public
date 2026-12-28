@@ -1,65 +1,35 @@
-# VPS 库存监控
+# DMIT 与搬瓦工限量库存监控
 
-定时巡检由 GitHub Actions 每 10 分钟自动执行。搬瓦工检查洛杉矶 DC1 的 BIGGERBOX-PRO、MEGABOX-PRO，以及 THE PLAN v2 和 THE PLAN 2024-06 的订购页，并监听 HostMonit，排除 MINIBOX 和标明 500GB 流量的套餐。DMIT 通过官方 Telegram 频道和 HostMonit 监控，匹配 FONTANA、Palm Spring 等美西特惠，排除 TINY、LAX.Pro.WEE 等非目标套餐。V.PS 匹配圣何塞活动。ZgoCloud 只检查 Special Offer 页面的美西套餐，并排除 ISP VPS。SpartanHost 检查西雅图 E5 页面，CloudSilk 检查圣何塞 4837 套餐 B。
+Debian 的一条 cron 每 10 分钟调用一次 GitHub 的 `workflow_dispatch`。公开仓库的 `.github/workflows/monitor.yml` 负责运行 `monitor.py`、发信和保存 `stock_state.json`，没有内置定时任务。请勿在另一台机器同时开启脚本定时运行。没有 Telegram 订阅、聚合站或频道链接入口。
 
-GitHub Actions 也支持手动触发。在 **Actions → VPS stock monitor → Run workflow** 勾选 **test_mail** 可发送一条模拟补货。测试和正式提醒使用同一版式，包含品牌、年费、配置、剩余库存和直达链接。按公开年付价筛选，只有较短周期的报价时折算成年费。DMIT 年费上限为 $110 或 ¥800。搬瓦工上限为 $110，THE PLAN 为 $120，人民币按欧洲央行参考汇率换算。其他商家上限为 $55 或 ¥380。欧元用欧洲央行参考汇率换算成美元。搬瓦工和 SpartanHost 的折后价按优惠码计算，以结账页为准。频道提醒优先展示正文里的下单链接，保留其余 HTTP(S) 链接。正文没有链接时直接跳转到该则公告。
+## 监控范围
 
-常规巡检将库存和三个频道独立的最新消息 ID 保存在 **stock_state.json**。旧版状态中的 DMIT 游标和仍在监控的套餐库存会继续使用。ZgoCloud Special Offer、SpartanHost 西雅图 E5、CloudSilk 圣何塞 4837 存储每次成功巡检的完整商品列表，包括名称、原始价格周期、链接和库存。首次成功抓取时建立基线。之后会在符合监控条件的套餐恢复库存、新套餐或新特惠链接可购买、同币种同周期公开价格下降至少 10%，或频道出现匹配的新消息时发送提醒。商家网页抓取失败（包括 HTTP 403）时记录警告并保留其上次记录，其余来源照常巡检。Telegram 频道抓取失败或全部来源失败时，巡检返回非零退出码。
+| 品牌 | 限量套餐及订单 PID |
+| --- | --- |
+| 搬瓦工 | BIGGERBOX-PRO 156、MEGABOX-PRO 157、MINIBOX 151、POWERBOX 153 |
+| 搬瓦工 | THE PLAN 2023 129、v2 131、2024 144、2024-06 147 |
+| DMIT | LAX.Pro.WEE 183、LAX.Pro.MALIBU 186、LAX.EB.WEE 188、LAX.EB.CORONA 218 |
 
-CloudSilk 官网返回 HTTP 403 时，巡检改用 PickMyVPS 的公开数据核对圣何塞 4837 套餐 B。备用数据须显示检测正常且不超过 20 分钟，补货提醒会标注备用来源并保留商家订购链接。
+程序只读官网购物车，不提交订单。订购地址由固定 PID 生成。搬瓦工使用 bwh81.net，允许同品牌的 bandwagonhost.com、bwh88.net、bwh89.net。DMIT 使用 dmit.io，允许官网 www.dmit.io。只允许 HTTPS，跳转必须通过同一商家的路径和参数检查。
 
-安装 `requirements.txt` 中的依赖后，运行 `python -m unittest discover -v` 执行回归测试。
+- 官网必须显示目标型号、可用的提交按钮和合法的订单表单。DMIT 还须确认年付。售罄和零库存提示优先。要求邀请码、验证码、403、超时、跳转异常或证据不足都会保留最近的已知状态，不发信。日志中的 HTTP 403 表示该轮无法确认库存。
+- 只有无记录或上次明确缺货的套餐才会进入二次核验。两次独立会话都确认可下单才发送合并邮件。SMTP 接受后标记已提醒，持续有货不重复。首次发现可下单的未记录套餐也会提醒。
+- 价格来自订单页，未知时显示“以官网下单页为准”。保留年费上限，DMIT 为 110 美元或 800 元人民币，搬瓦工为 110 美元，THE PLAN 为 120 美元。需要跨币种换算时使用欧洲央行参考汇率，无法换算时跳过。
+- 仓库 Actions Secrets 需要 `MAILBOX` 与 `SMTP_PASS`。请勿将凭据写入仓库。发送使用 QQ SMTP SSL 465。
 
-## Debian 本地 cron 部署（可选）
+## 夜间免打扰
 
-改由 Debian 本地运行时，请先在 GitHub 禁用工作流，避免重复巡检。以下命令假定安装到 `$HOME/vps-stock-monitor`。如果当前用户是 root，系统安装命令可直接去掉 `sudo`。
+在仓库 Settings → Secrets and variables → Actions → Variables → New repository variable 添加 `QUIET_HOURS_ENABLED`，值设为 `true`。不设置或设为 `false` 时全天提醒。开启后，北京时间 00:00 至 08:30 前继续核验但不发库存邮件，白天首次巡检重新核验，仅仍可下单的套餐会提醒。手动选择 `test_mail` 会单独发送模拟邮件。
 
-### 1. 拉取仓库并安装依赖
+## 本地验证
 
-```sh
-sudo apt-get update
-sudo apt-get install -y git python3 python3-venv cron util-linux
-sudo systemctl enable --now cron
+使用 Python 3.12。单元测试模拟网络和 SMTP。只读巡检访问官网，不发信、不修改状态。
 
-git clone https://github.com/Niplod/vps-stock-monitor-public.git "$HOME/vps-stock-monitor"
-cd "$HOME/vps-stock-monitor"
+```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m unittest discover -v
+.venv/bin/python monitor.py --dry-run
 ```
 
-### 2. 配置授权码并测试发信
-
-```sh
-cd "$HOME/vps-stock-monitor"
-(umask 077; cp -n .env.example .env)
-chmod 600 .env
-nano .env
-```
-
-将 QQ 邮箱地址填进 `MAILBOX`，将邮箱的 SMTP 授权码填进 `SMTP_PASS`。如使用 GitHub Actions，也在仓库的 **Settings → Secrets and variables → Actions** 下配置相同名称的两个仓库 Secret。公开 Telegram 频道无需令牌。网页或 Telegram 抓取需要代理时，按 `.env.example` 填写 `HTTP_PROXY` / `HTTPS_PROXY`。SMTP 仍需要服务器能直连 `smtp.qq.com:465`。
-
-```sh
-./scripts/run_local.sh --test-mail
-tail -n 20 logs/monitor.log
-```
-
-看到日志中的“QQ SMTP 已接受新版模板测试邮件”后，在收件箱核对模拟补货。测试邮件不会推进库存基线。
-
-### 3. 切换定时巡检
-
-先运行 `crontab -e`，删除所有原来调用 GitHub Actions 的 VPS 监控条目（例如包含 `vps-stock-monitor-dispatch` 或旧 `dispatch.sh` 的行）。等已启动的 GitHub 巡检结束后，从仓库带入最后一份服务端基线，再手动试跑一次。
-
-```sh
-cd "$HOME/vps-stock-monitor"
-git pull --ff-only
-./scripts/run_local.sh
-tail -n 30 logs/monitor.log
-```
-
-确认日志显示退出码 `0` 后，用 `crontab -e` 添加以下一行，再运行 `crontab -l` 核对。
-
-```cron
-*/10 * * * * "$HOME/vps-stock-monitor/scripts/run_local.sh"
-```
-
-本地巡检直接读写仓库目录的 `stock_state.json`。这个文件是后续巡检的基线，更新代码时请保留 Debian 上的版本。启动脚本用 `flock` 跳过重叠运行，带时间戳的输出追加到 `logs/monitor.log`，每次运行结束后保留最近 2000 行。
+如需改为本地独立运行，先停用现有调度，再按 `.env.example` 配置私有的 `.env` 并执行 `scripts/run_local.sh`。脚本使用文件锁并保留最近 2000 行本地日志。

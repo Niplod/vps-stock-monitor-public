@@ -2,199 +2,219 @@ import json
 import os
 from pathlib import Path
 import smtplib
-from tempfile import TemporaryDirectory
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
-from urllib.parse import urlencode
+from datetime import datetime
+from decimal import Decimal
+from types import SimpleNamespace
+
+from bs4 import BeautifulSoup
 
 import monitor
 import sources
 
 
-CLOUDSILK_STOCK_PAGE = "https://stock.pickmyvps.com/store/cloudsilk?" + urlencode({
-    "region": "san-jose",
-    "group": "美国圣何塞-大陆优化bgp",
-})
-CLOUDSILK_PLAN_NAME = "美国-大陆优化BGP-套餐B"
-CLOUDSILK_ORDER_URL = sources.CLOUDSILK_URL + "/mei-guo-tao-can-b"
+PLANS = {p.pid: p for p in sources.PLANS}
+BWH, DMIT = PLANS["157"], PLANS["186"]
+AGGREGATE = """MEGABOX-PRO 补货 99 台
+<a href="https://stock.hostmonit.com/bwh">抢购</a>
+<a href="https://dash.lazycat.wiki/bwh">99 Available</a> https://t.me/hostmonit/99"""
 
 
-def response(status=200, body=""):
-    result = monitor.requests.Response()
-    result.status_code = status
-    result.ok = status == 200
-    result.content = body.encode()
-    return result
+def cart(plan, *, price="$49.90 USD Annually", stock="3 Available"):
+    return f"""<form action="/cart.php?a=confproduct&amp;i=0" method="post">
+      <div class="cartbox"><strong>VPS - {plan.name}</strong></div>
+      <input name="pid" type="hidden" value="{plan.pid}">
+      2 vCPU 1 GB RAM 2 TB Transfer 2 Gbps {stock}
+      <select name="billingcycle"><option value="annually">{price}</option></select>
+      <input type="submit" value="Add to Cart"></form>"""
 
 
-class TelegramTests(unittest.TestCase):
-    def test_dmit_budgets_keywords_and_direct_link(self):
-        links = ["https://www.dmit.io/", "https://www.dmit.io/cart.php?a=add&pid=300"]
-        for channel in ("dmitnews", "hostmonit"):
-            for deal in ("AS3 FONTANA $110/year", "palmSPRING ¥800/年", "Palm Spring $100/year",
-                         "LAX.AS3.EB CORONA $100/year", "MALIBU $100/year"):
-                with self.subTest(channel=channel, deal=deal):
-                    offer, = sources.telegram_alerts(channel, 8, f"DMIT {deal} · 2TB transfer", links)
-                    self.assertEqual((offer.brand, offer.url), ("DMIT", links[1]))
-            for deal in ("FONTANA $110.01/year", "Palm Spring ¥801/年"):
-                with self.subTest(channel=channel, deal=deal):
-                    self.assertFalse(sources.telegram_alerts(channel, 8, f"DMIT {deal}", links))
-
-    def test_dmit_exclusions_apply_to_both_channels(self):
-        for channel in ("dmitnews", "hostmonit"):
-            for excluded in ("LAX.Pro.TINY", "LAX.EB.TINY", "LAX.Pro.WEE", "LAX.AS3.Pro.WEE",
-                             "T1", "HKG", "TYO", "AN5", "sPro", "STARTER", "MINI", "MICRO"):
-                with self.subTest(channel=channel, excluded=excluded):
-                    body = f"DMIT AS3 FONTANA {excluded} $90/year"
-                    self.assertFalse(sources.telegram_alerts(channel, 8, body, []))
+def response(html="", status=200, **headers):
+    return SimpleNamespace(content=html.encode(), status_code=status, headers=headers)
 
 
-class CheckTests(unittest.TestCase):
+class CartTests(unittest.TestCase):
+    def test_catalog_and_models(self):
+        self.assertEqual(set(PLANS), {"129", "131", "144", "147", "151", "153", "156",
+                                     "157", "183", "186", "188", "218"})
+        for p in PLANS.values():
+            with self.subTest(pid=p.pid):
+                self.assertTrue(sources.parse_order(p, p.url, cart(p)).available)
+        self.assertTrue(sources.matches_name(PLANS["151"], "VPS - Self-managed - MINIBOX-10-512"))
+        self.assertTrue(sources.matches_name(DMIT, "PVM.LAX.AS3.Pro.MALIBU"))
+        self.assertFalse(sources.matches_name(DMIT, "LAX.Pro.TINY"))
+
+    def test_link_whitelist(self):
+        for host in ("stock.hostmonit.com", "dash.lazycat.wiki", "t.me", "bwh81.net.example.org",
+                     "bwh81.net@localhost", "evil@bwh81.net", "dmit.io", "bwh81.net:9443"):
+            self.assertFalse(sources.official_cart(BWH, BWH.url.replace("bwh81.net", host)))
+        for url in (BWH.url + "&pid=157", BWH.url + "#foo", BWH.url + "&redirect=bad",
+                    BWH.url.replace("https:", "http:"), BWH.url.replace("157", "156"),
+                    BWH.url.replace("cart", "aff"), BWH.url.replace("add", "view")):
+            self.assertFalse(sources.official_cart(BWH, url))
+        for host in ("bandwagonhost.com", "bwh81.net", "bwh88.net", "bwh89.net"):
+            self.assertTrue(sources.official_cart(BWH, BWH.url.replace("bwh81.net", host)))
+        self.assertFalse(sources.official_cart(DMIT, DMIT.url.replace("dmit.io", "shop.dmit.io")))
+
+    @patch.object(monitor.requests, "Session")
+    def test_redirect_checked_before_request(self, session):
+        get = session.return_value.__enter__.return_value.get
+        get.return_value = response(status=302, Location="https://dash.lazycat.wiki/cart.php?a=confproduct")
+        self.assertIsNone(monitor.check_order(BWH).available)
+        self.assertEqual(get.call_count, 1)
+        self.assertFalse(get.call_args.kwargs["allow_redirects"])
+        get.side_effect = [response(status=302, Location="/cart.php?a=confproduct&i=0"), response(cart(BWH))]
+        self.assertTrue(monitor.check_order(BWH).available)
+
+    def test_missing_or_unsafe_order_evidence(self):
+        html = cart(BWH)
+        for page in ("Shopping Cart", AGGREGATE, html.replace("MEGABOX-PRO", "REGULAR"),
+                     html.replace('value="157"', 'value="123"'), html.replace("Add to Cart", "Login"),
+                     html.replace('type="submit"', 'type="submit" disabled'),
+                     html.replace('type="submit"', 'type="submit" aria-disabled="true"'),
+                     html.replace('type="submit"', 'type="submit" style="display: none"'),
+                     html.replace("/cart.php", "https://evil.invalid/cart.php"),
+                     html + "Invite code required", html + "Just a moment...", html + "维护中",
+                     html + '<div id="cf-wrapper">Out Of Stock</div>'):
+            with self.subTest(page=page[:60]):
+                self.assertIsNone(sources.parse_order(BWH, BWH.url, page).available)
+        for marker in ("Out of Stock", "Sold out", "缺货", "已售罄", "0 可用", "0 Available", "库存：0"):
+            self.assertIs(sources.parse_order(BWH, BWH.url, html + marker).available, False, marker)
+
+    def test_budgets_and_cycle(self):
+        for p, price, ok in ((BWH, "$110/年", True), (BWH, "$111/年", False),
+                             (PLANS["131"], "$120/年", True), (PLANS["131"], "$121/年", False),
+                             (DMIT, "¥800/年", True), (DMIT, "¥801/年", False),
+                             (DMIT, "$110/年", True), (DMIT, "$111/年", False),
+                             (DMIT, "$11.99/month", False), (DMIT, "€100/year", True)):
+            self.assertEqual(sources.within_budget(price, p, lambda: Decimal("1.10")), ok)
+        self.assertIsNone(sources.parse_order(DMIT, DMIT.url, cart(DMIT, price="$111/year")).available)
+        monthly = cart(DMIT, price="$4/month").replace("annually", "monthly")
+        self.assertIsNone(sources.parse_order(DMIT, DMIT.url, monthly).available)
+        result = sources.parse_order(BWH, BWH.url, cart(BWH, price="", stock="99"))
+        self.assertEqual(result.offer.annual, "以官网下单页为准")
+        self.assertNotIn("99", result.offer.stock)
+
+
+class PollTests(unittest.TestCase):
     def setUp(self):
-        directory = self.enterContext(TemporaryDirectory())
-        self.state_file = Path(directory, "stock_state.json")
-        self.enterContext(patch.object(monitor, "STATE_PATH", self.state_file))
+        temp = self.enterContext(tempfile.TemporaryDirectory())
+        self.path = Path(temp) / "stock_state.json"
+        self.enterContext(patch.object(monitor, "STATE_PATH", self.path))
+        self.enterContext(patch.object(sources, "PLANS", (BWH, DMIT)))
+        self.enterContext(patch.dict(os.environ, {"QUIET_HOURS_ENABLED": "false"}))
         self.mail = self.enterContext(patch.object(monitor, "send_email"))
-        self.web = {
-            sources.ZGO_SPECIAL: "No products available",
-            sources.SPARTAN_URL: self.whmcs_card("Seattle entry", "$6/month"),
-            sources.CLOUDSILK_URL: self.whmcs_card("套餐 B", "¥299/年"),
-        }
-        for pid in sources.BWH_PLANS:
-            self.web[sources.bwh_offer(pid).url] = "<h1>Shopping Cart</h1>Out of Stock"
-        self.channels = {
-            f"https://t.me/s/{name}": f'<div data-post="{name}/8"></div>'
-            for name in ("dmitnews", "hostmonit", "v_ps_channel")
-        }
-        self.pages = self.web | self.channels
-        self.blocked = {}
-        self.get = self.enterContext(patch.object(monitor.requests, "get", side_effect=self.get_response))
+        session = self.enterContext(patch.object(monitor.requests, "Session"))
+        self.pages = {p.url: response(cart(p)) for p in sources.PLANS}
+        self.get = session.return_value.__enter__.return_value.get
+        self.get.side_effect = lambda url, **_: self.pages[url]
 
-    @staticmethod
-    def whmcs_card(name, price):
-        return (f'<div id="products"><div class="product" id="product2"><header><span>{name}</span></header>'
-                f'<div class="product-pricing">{price}</div><div class="qty">0 Available</div></div></div>')
+    def test_aggregate_incident_no_email(self):
+        self.pages = {p.url: response(AGGREGATE) for p in sources.PLANS}
+        self.assertEqual(monitor.run_check(), 0)
+        self.mail.assert_not_called()
+        self.assertEqual({call.args[0] for call in self.get.call_args_list}, set(self.pages))
 
-    def get_response(self, url, **kwargs):
-        return response(self.blocked[url]) if url in self.blocked else response(body=self.pages[url])
-
-    def state(self):
-        return json.loads(self.state_file.read_bytes())
-
-    def test_merchant_403_preserves_its_state_and_refreshes_other_sources(self):
-        self.blocked[sources.ZGO_SPECIAL] = 403
-        old_catalog = {"88": {"name": "Los Angeles Promo", "price": "$49/yr",
-                              "url": sources.ZGO_SPECIAL + "&id=88", "available": True, "eligible": True}}
-        self.state_file.write_text(json.dumps({
-            "version": 3, "inventory": {sources.ZGO_SPECIAL_KEY: {"88": True}, "DMIT 洛杉矶官网": {}},
-            "catalogs": {sources.ZGO_SPECIAL_KEY: old_catalog, "DMIT 洛杉矶官网": {}},
-            "telegram": dict.fromkeys(sources.CHANNELS, 7),
-        }), encoding="utf-8")
-        with self.assertLogs(level="WARNING") as logs:
+    def test_inaccessible_or_sold_out_on_first_observation(self):
+        for r in (response("Out of Stock"), response(cart(BWH), 403),
+                  response(cart(BWH) + "Cloudflare challenge"), response("Shopping Cart")):
+            self.pages = {p.url: r for p in sources.PLANS}
             self.assertEqual(monitor.run_check(), 0)
-        self.assertEqual(len(logs.records), 1)
-        self.assertEqual(logs.records[0].levelname, "WARNING")
-        self.assertIn("ZgoCloud Special Offer", logs.output[0])
-        self.assertIn("403", logs.output[0])
-        self.assertCountEqual([call.args[0] for call in self.get.call_args_list], self.pages)
-        state = self.state()
-        self.assertEqual(state["inventory"][sources.ZGO_SPECIAL_KEY], {"88": True})
-        self.assertEqual(state["catalogs"][sources.ZGO_SPECIAL_KEY], old_catalog)
-        self.assertIn(sources.CLOUDSILK_KEY, state["catalogs"])
-        self.assertNotIn("DMIT 洛杉矶官网", state["inventory"])
-        self.assertNotIn("DMIT 洛杉矶官网", state["catalogs"])
-        self.assertEqual(state["telegram"], {"dmitnews": 8, "hostmonit": 8, "v_ps_channel": 8})
+        self.get.side_effect = TimeoutError("timeout")
+        self.assertEqual(monitor.run_check(), 0)
         self.mail.assert_not_called()
 
-    def test_other_merchant_errors_also_allow_partial_success(self):
-        self.blocked[sources.CLOUDSILK_URL] = 500
-        with self.assertLogs(level="WARNING") as logs:
-            self.assertEqual(monitor.run_check(), 0)
-        self.assertIn("HTTP Error 500", logs.output[0])
-        self.assertEqual(self.state()["telegram"]["hostmonit"], 8)
+    def test_one_blocked_vendor_does_not_suppress_other(self):
+        self.pages[DMIT.url] = response(status=403)
+        monitor.run_check()
+        self.assertEqual([o.plan for o in self.mail.call_args.args[0]], [BWH])
+        self.assertEqual(monitor.load_inventory(), {"157": True})
 
-    def seed_cloudsilk(self):
-        entries = {
-            "2": {"name": CLOUDSILK_PLAN_NAME, "price": "￥299.99CNY 每年", "url": CLOUDSILK_ORDER_URL,
-                  "available": False, "eligible": True},
-            "3": {"name": "套餐C", "price": "￥549.99CNY 每年", "url": sources.CLOUDSILK_URL + "/plan-c",
-                  "available": True, "eligible": False},
-        }
-        self.state_file.write_text(json.dumps({
-            "version": 3, "inventory": {sources.CLOUDSILK_KEY: {"2": False}},
-            "catalogs": {sources.CLOUDSILK_KEY: entries}, "telegram": dict.fromkeys(sources.CHANNELS, 7),
-        }), encoding="utf-8")
-        return entries
+    def test_midnight_during_confirmation(self):
+        with patch.object(monitor, "quiet_now", side_effect=[False, False, True, True]):
+            monitor.run_check()
+        self.mail.assert_not_called()
+        self.assertEqual(monitor.load_inventory(), {})
 
-    @staticmethod
-    def backup_cloudsilk(age="1 分钟前", price="¥299.99", status="有货", route="4837"):
-        query = CLOUDSILK_STOCK_PAGE.partition("?")[2].replace("&", "&amp;")
-        return (
-            f'<span class="detection is-ok"><span class="detection-when">最后检测 {age}</span></span>'
-            f'<section id="plans"><a class="plan-card" href="/store/cloudsilk?{query}">'
-            f'<span class="plan-card-title">{CLOUDSILK_PLAN_NAME}</span>'
-            f'<span class="tag is-line">{route}</span><span class="price-main">{price} / 年付</span>'
-            f'<span class="stock">{status}</span></a></section>'
-        )
-
-    def test_cloudsilk_403_restocks_from_fresh_4837_backup_once(self):
-        entries = self.seed_cloudsilk()
-        self.blocked[sources.CLOUDSILK_URL] = 403
-        self.pages[CLOUDSILK_STOCK_PAGE] = self.backup_cloudsilk()
+    def test_official_double_confirmation_and_digest(self):
+        self.pages[BWH.url] = response(cart(BWH) + AGGREGATE)
         self.assertEqual(monitor.run_check(), 0)
+        self.assertEqual(self.get.call_count, 4)
         self.mail.assert_called_once()
-        offer, = self.mail.call_args.args[0]
-        self.assertEqual(offer.name, CLOUDSILK_PLAN_NAME)
-        self.assertEqual(offer.url, CLOUDSILK_ORDER_URL)
-        self.assertIn("PickMyVPS", offer.stock)
-        state = self.state()
-        self.assertTrue(state["inventory"][sources.CLOUDSILK_KEY]["2"])
-        self.assertEqual(state["catalogs"][sources.CLOUDSILK_KEY]["3"], entries["3"])
+        offers = self.mail.call_args.args[0]
+        html, plain = monitor.format_email(offers)
+        doc = BeautifulSoup(html, "html.parser")
+        self.assertEqual([a["href"] for a in doc.select("a")], [BWH.url, DMIT.url])
+        self.assertEqual([x.text for x in doc.select('th[scope="row"]')],
+                         ["品牌", "年费", "配置", "剩余库存", "直达链接"] * 2)
+        for bad in ("hostmonit", "lazycat", "t.me/", "99 台", "优惠码", "折后", "BWH" + "CGLUKKB"):
+            self.assertNotIn(bad, html + plain)
+        self.assertIn("$49.90/年", plain)
+        self.assertIn("3 台", plain)
         self.assertEqual(monitor.run_check(), 0)
         self.mail.assert_called_once()
 
-    def test_cloudsilk_rejects_stale_or_wrong_backup(self):
-        entries = self.seed_cloudsilk()
-        self.blocked[sources.CLOUDSILK_URL] = 403
-        for page in (self.backup_cloudsilk(age="21 分钟前"), self.backup_cloudsilk(route="9929"),
-                     self.backup_cloudsilk(price="价格未知"), self.backup_cloudsilk(status="检测中")):
-            self.get.reset_mock()
-            self.pages[CLOUDSILK_STOCK_PAGE] = page
-            with self.assertLogs(level="WARNING"):
-                self.assertEqual(monitor.run_check(), 0)
-            self.assertIn(CLOUDSILK_STOCK_PAGE, [call.args[0] for call in self.get.call_args_list])
-            self.assertEqual(self.state()["catalogs"][sources.CLOUDSILK_KEY], entries)
-            self.mail.assert_not_called()
-
-    def test_cloudsilk_fresh_sold_out_updates_snapshot_without_alert(self):
-        self.seed_cloudsilk()
-        self.blocked[sources.CLOUDSILK_URL] = 403
-        self.pages[CLOUDSILK_STOCK_PAGE] = self.backup_cloudsilk(age="刚刚", status="售罄")
+    def test_unknown_preserves_state_and_sold_out_rearms(self):
+        monitor.run_check()
+        self.mail.reset_mock()
+        self.pages = {p.url: response(cart(p), 403) for p in sources.PLANS}
         self.assertEqual(monitor.run_check(), 0)
-        self.assertEqual(self.state()["catalogs"][sources.CLOUDSILK_KEY]["2"]["price"], "¥299.99 / 年付")
-        self.assertFalse(self.state()["inventory"][sources.CLOUDSILK_KEY]["2"])
+        default_get = self.get.side_effect
+        self.get.side_effect = TimeoutError("timeout")
+        self.assertEqual(monitor.run_check(), 0)
+        self.get.side_effect = default_get
+        self.assertEqual(monitor.load_inventory(), {"157": True, "186": True})
+        self.pages = {p.url: response(cart(p)) for p in sources.PLANS}
+        monitor.run_check()
+        self.pages[DMIT.url] = response("Out of Stock")
+        monitor.run_check()
         self.mail.assert_not_called()
+        self.pages[DMIT.url] = response(cart(DMIT))
+        monitor.run_check()
+        self.assertEqual([o.plan for o in self.mail.call_args.args[0]], [DMIT])
 
-    def test_telegram_failure_remains_fatal_and_preserves_partial_progress(self):
-        self.blocked["https://t.me/s/dmitnews"] = 403
-        with self.assertLogs(level="ERROR") as logs:
-            self.assertEqual(monitor.run_check(), 1)
-        self.assertIn("Telegram dmitnews", logs.output[0])
-        self.assertEqual(self.state()["telegram"], {"hostmonit": 8, "v_ps_channel": 8})
-        self.assertIn(sources.CLOUDSILK_KEY, self.state()["catalogs"])
-
-    def test_all_sources_failing_returns_nonzero_and_preserves_file(self):
-        self.blocked = dict.fromkeys(self.pages, 403)
-        original = json.dumps({
-            "version": 3, "inventory": {sources.ZGO_SPECIAL_KEY: {"88": True}},
-            "catalogs": {}, "telegram": dict.fromkeys(sources.CHANNELS, 7),
-        })
-        self.state_file.write_text(original, encoding="utf-8")
-        with self.assertLogs(level="ERROR") as logs:
-            self.assertEqual(monitor.run_check(), 1)
-        self.assertTrue(any("全部监控源" in line for line in logs.output))
-        self.assertEqual(self.state_file.read_text(encoding="utf-8"), original)
+    def test_confirmation_failure_silent(self):
+        seen = set()
+        def get(url, **kwargs):
+            if url in seen:
+                return response(status=403)
+            seen.add(url)
+            return self.pages[url]
+        self.get.side_effect = get
+        monitor.run_check()
         self.mail.assert_not_called()
+        self.assertEqual(monitor.load_inventory(), {})
+
+    def test_quiet_hours_expire_and_revalidate(self):
+        with patch.dict(os.environ, {"QUIET_HOURS_ENABLED": "true"}), patch.object(monitor, "datetime") as clock:
+            for hour, minute in [(0, 0), (8, 29)]:
+                clock.now.return_value = datetime(2026, 1, 1, hour, minute)
+                monitor.run_check()
+                self.mail.assert_not_called()
+                clock.now.assert_called_with(monitor.BEIJING)
+            self.pages[DMIT.url] = response("Out of Stock")
+            clock.now.return_value = datetime(2026, 1, 1, 8, 30)
+            monitor.run_check()
+            self.assertEqual([o.plan for o in self.mail.call_args.args[0]], [BWH])
+
+    def test_dry_run(self):
+        self.assertEqual(monitor.run_check(True), 0)
+        self.mail.assert_not_called()
+        self.assertFalse(self.path.exists())
+
+    def test_migration_and_failed_delivery_retry(self):
+        self.path.write_text(json.dumps({"version": 3, "inventory": {"搬瓦工 洛杉矶 DC1": {"157": True}},
+                                        "telegram": {"old": 99}}), encoding="utf8")
+        self.mail.side_effect = monitor.MailDeliveryError("SMTPError")
+        with self.assertRaises(monitor.MailDeliveryError):
+            monitor.run_check()
+        self.assertEqual(monitor.load_inventory(), {"157": True})
+        self.mail.side_effect = None
+        monitor.run_check()
+        self.assertEqual([o.plan for o in self.mail.call_args.args[0]], [DMIT])
+        self.assertNotIn("telegram", self.path.read_text())
 
 
 class MailTests(unittest.TestCase):

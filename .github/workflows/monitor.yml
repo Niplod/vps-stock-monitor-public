@@ -36,12 +36,13 @@ jobs:
           MAILBOX: ${{ secrets.MAILBOX }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
         run: python monitor.py --test-mail
-      - name: Check stock and Telegram
+      - name: Check official order pages
         id: poll
         if: ${{ inputs.test_mail != true }}
         env:
           MAILBOX: ${{ secrets.MAILBOX }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          QUIET_HOURS_ENABLED: ${{ vars.QUIET_HOURS_ENABLED || 'false' }}
         run: python monitor.py
       - name: Commit stock state
         if: ${{ !cancelled() && (steps.poll.outcome == 'success' || steps.poll.outcome == 'failure') }}
